@@ -132,7 +132,7 @@ Guidelines:
 
 ## License
 
-Apache 2.0
+why would there be a license for any of this? lol
 
 ---
 
