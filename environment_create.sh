@@ -78,6 +78,7 @@ check_cmd cmake && log_info "cmake: $(cmake --version | head -1)"
 check_cmd go && log_info "go: $(go version)"
 check_cmd arm-linux-gnueabihf-gcc && log_info "arm-gcc: $(arm-linux-gnueabihf-gcc --version | head -1)"
 check_cmd pkg-config && log_info "pkg-config: found"
+check_cmd patchelf && log_info "patchelf: $(patchelf --version)"
 
 # Check for libwebp-dev
 if ! pkg-config --exists libwebp 2>/dev/null; then
@@ -97,7 +98,7 @@ if [ ${#MISSING_DEPS[@]} -gt 0 ]; then
     echo "Install missing dependencies with:"
     echo "  sudo apt update"
     echo "  sudo apt install git cmake golang gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf"
-    echo "  sudo apt install libwebp-dev libwebp-dev:armhf pkg-config"
+    echo "  sudo apt install libwebp-dev libwebp-dev:armhf pkg-config patchelf"
     echo ""
     echo "For ARM cross-compilation support, you may need to enable armhf architecture:"
     echo "  sudo dpkg --add-architecture armhf"
@@ -221,6 +222,36 @@ log_info "Copying millionaire questions..."
 cp -r "$TARGET_DIR/salamanders/millionaire/questions/"* "$LLIZARDOS_DATA/millionaire/questions/"
 
 log_success "All binaries and data installed to llizardOS resources"
+
+# Fix ARM binaries - remove spurious ld-linux-armhf.so.3 NEEDED entries
+# This is caused by broken ARM cross-compilation libraries on some build hosts
+log_step "Fixing ARM Binaries (patchelf)"
+
+if command -v patchelf &> /dev/null; then
+    log_info "Removing ld-linux-armhf.so.3 NEEDED entries from binaries..."
+
+    # Fix main executable
+    if readelf -d "$LLIZARDOS_BINS/llizardGUI" 2>/dev/null | grep -q "ld-linux-armhf.so.3"; then
+        patchelf --remove-needed ld-linux-armhf.so.3 "$LLIZARDOS_BINS/llizardGUI"
+        log_info "  Fixed llizardGUI"
+    fi
+
+    # Fix all plugins
+    for so in "$LLIZARDOS_BINS/plugins/"*.so; do
+        if [ -f "$so" ]; then
+            if readelf -d "$so" 2>/dev/null | grep -q "ld-linux-armhf.so.3"; then
+                patchelf --remove-needed ld-linux-armhf.so.3 "$so"
+                log_info "  Fixed $(basename "$so")"
+            fi
+        fi
+    done
+
+    log_success "Binary patching complete"
+else
+    log_warn "patchelf not found - skipping binary fixes"
+    log_warn "Install with: sudo apt install patchelf"
+    log_warn "Binaries may not boot on CarThing if ld-linux-armhf.so.3 NEEDED entry is present"
+fi
 
 # Verify installation
 log_step "Verifying Installation"
